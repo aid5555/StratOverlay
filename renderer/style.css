@@ -54,6 +54,7 @@ body.hide-map #mapWrap { display: none; }
 
 #nav { display: flex; gap: 6px; }
 #nav button { flex: 1; padding: 8px; font-size: 14px; }
+#nav #firstBtn { flex: 0 0 auto; padding-left: 10px; padding-right: 10px; }
 
 #notesBox { font-size: 12px; color: var(--muted); }
 #notesBox summary { cursor: pointer; }

@@ -229,6 +229,7 @@ function render() {
   $('stepText').innerHTML = colorize(s.text);
   $('stepTip').textContent = s.tip || '';
   $('prevBtn').disabled = step === 0;
+  $('firstBtn').disabled = step === 0;
   $('nextBtn').disabled = step === strat.steps.length - 1;
 
   const active = new Set(s.towers || []);
@@ -274,6 +275,7 @@ for (const [id, k] of [['prevBtn', '←'], ['nextBtn', '→'], ['modeBtn', 'O'],
 $('nextBtn').onclick = () => go('next');
 $('prevBtn').onclick = () => go('prev');
 $('restartBtn').onclick = () => go('first');
+$('firstBtn').onclick = () => go('first');
 $('stratPicker').onchange = (e) => { showAddScreen(false); openStrat(e.target.value); };
 $('modeBtn').onclick = () => window.bridge.switchMode();
 $('collapseBtn').onclick = toggleCollapse;
