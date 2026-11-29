@@ -70,6 +70,14 @@ You can also import a `.json` strat file, or drop files into the strats folder (
 | Esc | Leave Fullscreen |
 
 On Mac, Alt is the **Option** key. Arrow keys and Space also work when the StratOverlay window itself is focused.
+You can change every hotkey under Settings → **Hotkeys** (click a hotkey, then press the new combo).
+
+## Working with strats
+
+- **Next step preview**: the upcoming step shows faded under the current one, with a progress bar, so you can save up for it.
+- **Find a strat**: press 🔍 to search your strats and sort them by name, map, mode or difficulty.
+- **Edit a strat**: press ✏️ on a step (or Settings → **Edit this strat**) to fix typos, change, add, remove or reorder steps and notes.
+- **Share a strat**: Settings → **Share this strat** saves one `.json` file with the maps inside. Friends add it with **+** → **Import strat file**.
 
 ## Project layout
 

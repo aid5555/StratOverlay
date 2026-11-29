@@ -1,5 +1,5 @@
 // StratOverlay main process: creates the window, registers hotkeys, loads strat files.
-const { app, BrowserWindow, globalShortcut, ipcMain, dialog, screen, clipboard, shell } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, dialog, screen, clipboard, shell, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -103,20 +103,41 @@ function setCollapsed(value, barHeight) {
 
 function send(action) { if (win && !win.isDestroyed()) win.webContents.send('hotkey', action); }
 
+// Hotkeys work everywhere, even while Roblox has focus. You can change them under Settings → Hotkeys.
+const DEFAULT_HOTKEYS = {
+  next: 'Alt+Right', prev: 'Alt+Left', first: 'Alt+Up', toggleMap: 'Alt+M',
+  switchMode: 'Alt+O', toggleCollapse: 'Alt+C', hide: 'Alt+H',
+};
+const HOTKEY_ACTIONS = {
+  next: () => send('next'),
+  prev: () => send('prev'),
+  first: () => send('first'),
+  toggleMap: () => send('toggleMap'),
+  switchMode: () => switchMode(),
+  toggleCollapse: () => send('toggleCollapse'),
+  hide: () => { if (!win) return; win.isVisible() ? win.hide() : win.showInactive(); },
+};
+const currentHotkeys = () => ({ ...DEFAULT_HOTKEYS, ...(loadSettings().hotkeys || {}) });
+
+// Registers the hotkeys and returns the ones another app already uses.
 function registerHotkeys() {
-  const keys = {
-    'Alt+Right': () => send('next'),
-    'Alt+Left': () => send('prev'),
-    'Alt+Up': () => send('first'),
-    'Alt+M': () => send('toggleMap'),
-    'Alt+O': () => switchMode(),
-    'Alt+C': () => send('toggleCollapse'),
-    'Alt+H': () => { if (!win) return; win.isVisible() ? win.hide() : win.showInactive(); },
-  };
-  for (const [key, fn] of Object.entries(keys)) {
-    if (!globalShortcut.register(key, fn)) console.warn('Could not register hotkey', key);
+  globalShortcut.unregisterAll();
+  const failed = [];
+  for (const [action, key] of Object.entries(currentHotkeys())) {
+    if (!key || !HOTKEY_ACTIONS[action]) continue;
+    let ok = false;
+    try { ok = globalShortcut.register(key, HOTKEY_ACTIONS[action]); } catch {}
+    if (!ok) { failed.push(action); console.warn('Could not register hotkey', key); }
   }
+  return failed;
 }
+ipcMain.handle('get-hotkeys', () => ({ keys: currentHotkeys(), defaults: DEFAULT_HOTKEYS }));
+ipcMain.handle('set-hotkeys', (_e, keys) => {
+  saveSettings({ hotkeys: keys || {} });
+  return { keys: currentHotkeys(), failed: registerHotkeys() };
+});
+// While you're choosing a new key, the old hotkeys are switched off so pressing them doesn't fire.
+ipcMain.handle('pause-hotkeys', (_e, paused) => { if (paused) globalShortcut.unregisterAll(); else registerHotkeys(); });
 
 // ---- Strat files ----
 function readStratsFrom(dir) {
@@ -127,7 +148,7 @@ function readStratsFrom(dir) {
       const file = path.join(dir, f);
       try {
         const strat = JSON.parse(fs.readFileSync(file, 'utf8'));
-        return { file, name: strat.name || f };
+        return { file, name: strat.name || f, mode: strat.mode || '', map: strat.map || '', difficulty: strat.difficulty || '', players: (strat.players || []).length };
       } catch (e) {
         return { file, name: f + ' (broken file)', error: String(e.message) };
       }
@@ -153,6 +174,59 @@ ipcMain.handle('load-strat', (_e, file) => {
   return strat;
 });
 
+// ---- Sharing: a strat and its maps packed into one file ----
+// The maps go inside the JSON as "embeddedMaps": { "maps/x.png": "data:image/png;base64,..." }.
+const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+const EXT = Object.fromEntries(Object.entries(MIME).map(([e, m]) => [m, e === '.jpeg' ? '.jpg' : e]));
+const mapTargets = (strat) => [strat, ...(strat.players || [])].filter(t => t.placementMap);
+
+function packMaps(strat, fromDir) {
+  const embedded = { ...(strat.embeddedMaps || {}) };
+  for (const t of mapTargets(strat)) {
+    const p = path.resolve(fromDir, t.placementMap);
+    if (embedded[t.placementMap] || !fs.existsSync(p)) continue;
+    let bytes = fs.readFileSync(p), mime = MIME[path.extname(p).toLowerCase()] || 'image/png';
+    // Big screenshots get shrunk a bit so the shared file stays small enough for Discord.
+    if (bytes.length > 1.5e6) {
+      let img = nativeImage.createFromBuffer(bytes);
+      if (!img.isEmpty()) {
+        if (img.getSize().width > 1600) img = img.resize({ width: 1600, quality: 'best' });
+        bytes = img.toJPEG(85); mime = 'image/jpeg';
+      }
+    }
+    embedded[t.placementMap] = `data:${mime};base64,` + bytes.toString('base64');
+  }
+  if (Object.keys(embedded).length) strat.embeddedMaps = embedded; else delete strat.embeddedMaps;
+  return strat;
+}
+
+const slugify = (name) => (String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'strat').slice(0, 50);
+function freeBase(dir, name) {
+  const slug = slugify(name);
+  let base = slug, n = 2;
+  while (fs.existsSync(path.join(dir, base + '.json'))) base = `${slug}-${n++}`;
+  return base;
+}
+
+// Saves a new strat in your strats folder, unpacking any maps that travel inside it.
+function writeNewStrat(strat, dir, base) {
+  fs.mkdirSync(path.join(dir, 'maps'), { recursive: true });
+  const embedded = strat.embeddedMaps || {};
+  delete strat.embeddedMaps;
+  mapTargets(strat).forEach((t, i) => {
+    const data = embedded[t.placementMap];
+    const m = typeof data === 'string' && data.match(/^data:(image\/[\w+.-]+);base64,(.+)$/s);
+    if (!m) return;
+    const suffix = t === strat ? '' : `-p${(strat.players || []).indexOf(t) + 1}`;
+    const rel = `maps/${base}${suffix}${EXT[m[1]] || '.png'}`;
+    fs.writeFileSync(path.join(dir, rel), Buffer.from(m[2], 'base64'));
+    t.placementMap = rel;
+  });
+  const file = path.join(dir, base + '.json');
+  fs.writeFileSync(file, JSON.stringify(strat, null, 2));
+  return file;
+}
+
 ipcMain.handle('import-strat', async () => {
   const res = await dialog.showOpenDialog(win, {
     title: 'Add a strat file',
@@ -161,20 +235,49 @@ ipcMain.handle('import-strat', async () => {
   });
   if (res.canceled || !res.filePaths[0]) return null;
   const src = res.filePaths[0];
-  JSON.parse(fs.readFileSync(src, 'utf8')); // throws if the file is not valid
-  const destDir = userStratsDir();
-  fs.mkdirSync(path.join(destDir, 'maps'), { recursive: true });
-  const dest = path.join(destDir, path.basename(src));
-  fs.copyFileSync(src, dest);
-  // Copy its map image too, if it sits next to it.
-  const strat = JSON.parse(fs.readFileSync(src, 'utf8'));
-  const maps = [strat.placementMap, ...(strat.players || []).map(p => p.placementMap)].filter(Boolean);
-  for (const rel of maps) {
-    const mapSrc = path.resolve(path.dirname(src), rel);
-    const mapDest = path.resolve(destDir, rel);
-    if (fs.existsSync(mapSrc)) { fs.mkdirSync(path.dirname(mapDest), { recursive: true }); fs.copyFileSync(mapSrc, mapDest); }
+  const strat = JSON.parse(fs.readFileSync(src, 'utf8')); // throws if the file is not valid
+  // Maps either travel inside the file (a shared strat) or sit next to it.
+  packMaps(strat, path.dirname(src));
+  const dir = userStratsDir();
+  return writeNewStrat(strat, dir, freeBase(dir, strat.name || path.basename(src, '.json')));
+});
+
+ipcMain.handle('export-strat', async (_e, file) => {
+  try {
+    const strat = packMaps(JSON.parse(fs.readFileSync(file, 'utf8')), path.dirname(file));
+    const res = await dialog.showSaveDialog(win, {
+      title: 'Share this strat',
+      defaultPath: path.join(app.getPath('downloads'), slugify(strat.name) + '.json'),
+      filters: [{ name: 'Strat files', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePath) return { ok: false, cancelled: true };
+    fs.writeFileSync(res.filePath, JSON.stringify(strat, null, 2));
+    shell.showItemInFolder(res.filePath);
+    return { ok: true, file: res.filePath };
+  } catch (e) {
+    return { ok: false, error: 'Could not share it: ' + e.message };
   }
-  return dest;
+});
+
+// Save changes made in the strat editor. playerIndex picks which player's steps were edited.
+ipcMain.handle('save-strat-edit', (_e, file, playerIndex, patch) => {
+  try {
+    const strat = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const k of ['name', 'mode', 'map', 'difficulty']) {
+      const v = String(patch[k] ?? '').trim();
+      if (v) strat[k] = v; else if (k !== 'name') delete strat[k];
+    }
+    const target = playerIndex === null || playerIndex === undefined ? strat : strat.players[playerIndex];
+    if (Array.isArray(patch.steps) && patch.steps.length) target.steps = patch.steps;
+    if (Array.isArray(patch.notes)) {
+      const notesOn = target !== strat && target.notes ? target : strat;
+      if (patch.notes.length) notesOn.notes = patch.notes; else delete notesOn.notes;
+    }
+    fs.writeFileSync(file, JSON.stringify(strat, null, 2));
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: 'Could not save: ' + e.message };
+  }
 });
 
 ipcMain.handle('switch-mode', () => switchMode());
@@ -199,9 +302,7 @@ ipcMain.handle('save-strat-text', (_e, text, mapPath, mapBytes, link) => {
 
   const dir = userStratsDir();
   fs.mkdirSync(path.join(dir, 'maps'), { recursive: true });
-  const slug = (strat.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'strat').slice(0, 50);
-  let base = slug, n = 2;
-  while (fs.existsSync(path.join(dir, base + '.json'))) base = `${slug}-${n++}`;
+  const base = freeBase(dir, strat.name);
   if (mapBytes && mapBytes.length) {
     const rel = `maps/${base}.png`;
     fs.writeFileSync(path.join(dir, rel), Buffer.from(mapBytes));
@@ -210,10 +311,9 @@ ipcMain.handle('save-strat-text', (_e, text, mapPath, mapBytes, link) => {
     const rel = `maps/${base}${path.extname(mapPath).toLowerCase() || '.png'}`;
     fs.copyFileSync(mapPath, path.join(dir, rel));
     strat.placementMap = rel;
+    if (strat.embeddedMaps) delete strat.embeddedMaps[rel];
   }
-  const file = path.join(dir, base + '.json');
-  fs.writeFileSync(file, JSON.stringify(strat, null, 2));
-  return { ok: true, file };
+  return { ok: true, file: writeNewStrat(strat, dir, base) };
 });
 
 ipcMain.handle('pick-map', async () => {

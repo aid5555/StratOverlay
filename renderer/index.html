@@ -10,6 +10,7 @@
   <div id="panel">
     <header id="bar">
       <select id="stratPicker" title="Choose a strat"></select>
+      <button id="libBtn" title="Find a strat">🔍</button>
       <button id="addBtn" title="Add a strat">+</button>
       <button id="modeBtn" title="Switch between Overlay and Fullscreen (Alt+O)"></button>
       <button id="collapseBtn" class="overlay-only" title="Collapse / expand (Alt+C)">▾</button>
@@ -35,7 +36,38 @@
         <button id="cancelAddBtn">Cancel</button>
       </div>
       <p id="addMsg"></p>
-      <p class="addAlt">Already have a strat file? <button id="importBtn">Import .json file</button> <button id="openFolderBtn">Open strats folder</button></p>
+      <p class="addAlt">Already have a strat file? <button id="importBtn">Import strat file</button> <button id="openFolderBtn">Open strats folder</button></p>
+    </section>
+
+    <section id="libScreen" class="screen">
+      <div class="libTools">
+        <input id="libSearch" type="search" spellcheck="false" placeholder="Search name, map, mode…">
+        <select id="libSort" title="Sort by">
+          <option value="name">Name</option>
+          <option value="map">Map</option>
+          <option value="mode">Mode</option>
+          <option value="difficulty">Difficulty</option>
+        </select>
+      </div>
+      <div id="libList"></div>
+    </section>
+
+    <section id="editScreen" class="screen">
+      <h2>Edit strat</h2>
+      <div class="editMeta">
+        <label>Name <input id="edName"></label>
+        <label>Mode <input id="edMode"></label>
+        <label>Map <input id="edMap"></label>
+        <label>Difficulty <input id="edDifficulty"></label>
+      </div>
+      <p id="edPlayerNote" class="muted"></p>
+      <div id="edSteps"></div>
+      <button id="edAddStep">+ Add step at the end</button>
+      <label class="edNotesLabel">Notes (one per line)<textarea id="edNotes" rows="4" spellcheck="false"></textarea></label>
+      <div class="addActions">
+        <button id="edSave" class="primary">Save changes</button>
+        <button id="edCancel">Cancel</button>
+      </div>
     </section>
 
     <div id="players"></div>
@@ -54,9 +86,12 @@
     <div id="loadout"></div>
 
     <section id="stepCard">
+      <button id="editStepBtn" title="Edit this step">✏️</button>
       <div id="stepCount"></div>
+      <div id="progress"><div id="progressFill"></div></div>
       <div id="stepText"></div>
       <div id="stepTip"></div>
+      <div id="nextStep"><span class="nextLbl">Next</span> <span id="nextText"></span></div>
     </section>
 
     <nav id="nav">
@@ -77,8 +112,15 @@
       <button id="restartBtn">Restart strat</button>
       <button id="replaceMapBtn">📋 Paste new map from clipboard</button>
       <label class="linkRow">🔗 Strat link <input id="linkInput" type="url" spellcheck="false" placeholder="https://..."><button id="saveLinkBtn">Save</button></label>
+      <button id="editStratBtn">✏️ Edit this strat</button>
+      <button id="shareStratBtn">📤 Share this strat (one file with its maps)</button>
+      <details id="hotkeysBox">
+        <summary>Hotkeys</summary>
+        <div id="hotkeyList"></div>
+        <button id="resetHotkeysBtn">Reset to default</button>
+      </details>
       <button id="deleteStratBtn" class="danger">🗑️ Remove this strat</button>
-      <p class="keys">Alt+→ next · Alt+← back · Alt+H hide · Alt+O overlay / fullscreen · Alt+C collapse · Esc leaves fullscreen<br>(Option instead of Alt on Mac)</p>
+      <p class="keys" id="keysText"></p>
     </details>
     </div>
     </div>

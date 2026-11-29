@@ -120,6 +120,8 @@ body.collapsed #players { display: none !important; }
 #addScreen { display: none; font-size: 13px; color: var(--text); }
 body.adding #addScreen { display: block; }
 body.adding #players, body.adding #meta, body.adding #links, body.adding #main, body.adding #notesBox, body.adding #settingsBox { display: none !important; }
+body.browsing #players, body.browsing #choices, body.browsing #meta, body.browsing #links, body.browsing #main,
+body.editing #players, body.editing #choices, body.editing #meta, body.editing #links, body.editing #main { display: none !important; }
 #addScreen h2 { margin: 4px 0 6px; font-size: 18px; color: var(--accent); }
 #addScreen ol { padding-left: 20px; margin: 8px 0; display: flex; flex-direction: column; gap: 10px; }
 #addScreen li button { display: block; margin-top: 6px; }
@@ -181,3 +183,61 @@ button.danger:hover { background: #ff6b6b; color: #111; }
   background: rgba(0,0,0,0.3); border: 1px solid #3a3f4b; border-radius: 6px; padding: 4px 6px;
 }
 body.overlay #stratLink, body.overlay #linkInput { cursor: text; }
+
+/* Progress bar and the upcoming step */
+#stepCard { position: relative; }
+#progress { height: 3px; background: rgba(255,255,255,0.08); border-radius: 2px; margin: 0 0 6px; overflow: hidden; }
+#progressFill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+#nextStep { margin-top: 8px; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,0.12); font-size: 13px; opacity: 0.55; overflow-wrap: anywhere; }
+#nextStep .nextLbl { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 700; margin-right: 2px; }
+#nextStep .nextWave { color: var(--muted); font-size: 12px; }
+body.collapsed #nextStep { margin-top: 4px; padding-top: 3px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.window #nextStep { font-size: 18px; }
+#editStepBtn { position: absolute; top: 6px; right: 6px; padding: 1px 5px; font-size: 11px; opacity: 0.45; background: transparent; border-color: transparent; }
+#editStepBtn:hover { opacity: 1; border-color: var(--accent); }
+body.collapsed #editStepBtn { display: none; }
+
+/* Screens: find a strat, edit a strat */
+.screen { display: none; font-size: 13px; }
+body.browsing #libScreen, body.editing #editScreen { display: block; }
+#libBtn.active { background: #4dabf7; border-color: #4dabf7; color: #111; }
+.libTools { display: flex; gap: 6px; margin-bottom: 8px; }
+.libTools input { flex: 1; min-width: 0; }
+#libList { display: flex; flex-direction: column; gap: 4px; }
+.libGroup { font-size: 11px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .05em; margin-top: 6px; }
+.libItem { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 6px 10px; }
+.libItem span { font-size: 11px; color: var(--muted); }
+.libItem.current { border-color: #4dabf7; }
+.muted { color: var(--muted); font-size: 12px; }
+#editScreen h2 { margin: 4px 0 8px; font-size: 18px; color: var(--accent); }
+.editMeta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.editMeta label, .edNotesLabel { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
+#edSteps { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.edStep { background: rgba(255,255,255,0.05); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; border: 1px solid transparent; }
+.edStep.focus { border-color: var(--accent); }
+.edHead { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.edIf { font-size: 11px; color: #b197fc; }
+.edBtns { margin-left: auto; display: flex; gap: 3px; }
+.edBtns button { padding: 0 6px; font-size: 12px; }
+.edRow { display: flex; gap: 4px; }
+.edWave { width: 70px; }
+.edTip { flex: 1; min-width: 0; }
+.edNotesLabel { margin: 8px 0; }
+#editScreen input, #editScreen textarea, #libSearch, #libSort {
+  font: inherit; font-size: 13px; color: var(--text); background: rgba(0,0,0,0.3);
+  border: 1px solid #3a3f4b; border-radius: 6px; padding: 4px 6px; width: 100%;
+}
+#libSort { width: auto; }
+#editScreen textarea { resize: vertical; }
+body.overlay #editScreen input, body.overlay #editScreen textarea, body.overlay #libSearch { cursor: text; }
+
+/* Hotkey settings */
+#hotkeysBox { margin: 6px 0; }
+#hotkeysBox summary { cursor: pointer; }
+.hotkeyRow { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 4px 0; }
+#settingsBox .hotkeyRow button { margin: 0; min-width: 90px; }
+.hotkeyBtn.recording { border-color: var(--accent); color: var(--accent); }
+#editScreen .edWave { width: 70px; flex: 0 0 70px; }
+#stratPicker { min-width: 80px; }
+/* Narrow overlay: the mode button shows just its icon so the strat picker keeps room */
+@media (max-width: 440px) { #modeBtn .lbl { display: none; } }

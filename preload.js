@@ -21,5 +21,10 @@ contextBridge.exposeInMainWorld('bridge', {
   pickMap: () => ipcRenderer.invoke('pick-map'),
   copyText: (text) => ipcRenderer.invoke('copy-text', text),
   openStratsFolder: () => ipcRenderer.invoke('open-strats-folder'),
+  exportStrat: (file) => ipcRenderer.invoke('export-strat', file),
+  saveStratEdit: (file, playerIndex, patch) => ipcRenderer.invoke('save-strat-edit', file, playerIndex, patch),
+  getHotkeys: () => ipcRenderer.invoke('get-hotkeys'),
+  setHotkeys: (keys) => ipcRenderer.invoke('set-hotkeys', keys),
+  pauseHotkeys: (paused) => ipcRenderer.invoke('pause-hotkeys', paused),
   onHotkey: (fn) => ipcRenderer.on('hotkey', (_e, action) => fn(action)),
 });
