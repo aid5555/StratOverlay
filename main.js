@@ -106,7 +106,7 @@ function send(action) { if (win && !win.isDestroyed()) win.webContents.send('hot
 // Hotkeys work everywhere, even while Roblox has focus. You can change them under Settings → Hotkeys.
 const DEFAULT_HOTKEYS = {
   next: 'Alt+Right', prev: 'Alt+Left', first: 'Alt+Up', toggleMap: 'Alt+M',
-  switchMode: 'Alt+O', toggleCollapse: 'Alt+C', hide: 'Alt+H',
+  switchMode: 'Alt+O', toggleCollapse: 'Alt+C', hide: 'Alt+H', toggleGuide: 'Alt+G',
 };
 const HOTKEY_ACTIONS = {
   next: () => send('next'),
@@ -115,6 +115,7 @@ const HOTKEY_ACTIONS = {
   toggleMap: () => send('toggleMap'),
   switchMode: () => switchMode(),
   toggleCollapse: () => send('toggleCollapse'),
+  toggleGuide: () => send('toggleGuide'),
   hide: () => { if (!win) return; win.isVisible() ? win.hide() : win.showInactive(); },
 };
 const currentHotkeys = () => ({ ...DEFAULT_HOTKEYS, ...(loadSettings().hotkeys || {}) });
@@ -171,6 +172,8 @@ ipcMain.handle('load-strat', (_e, file) => {
   strat.placementMapUrl = mapUrl(strat.placementMap);
   // Multiplayer strats: every player has their own map.
   for (const p of strat.players || []) p.placementMapUrl = mapUrl(p.placementMap);
+  // Guide images (like a shrines table) that you can pop up over the overlay.
+  for (const holder of [strat, ...(strat.players || [])]) for (const g of holder.guides || []) g.imageUrl = mapUrl(g.image);
   return strat;
 });
 
@@ -178,13 +181,23 @@ ipcMain.handle('load-strat', (_e, file) => {
 // The maps go inside the JSON as "embeddedMaps": { "maps/x.png": "data:image/png;base64,..." }.
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 const EXT = Object.fromEntries(Object.entries(MIME).map(([e, m]) => [m, e === '.jpeg' ? '.jpg' : e]));
-const mapTargets = (strat) => [strat, ...(strat.players || [])].filter(t => t.placementMap);
+// Every image a strat points to: placement maps and guide images, with the file name suffix each gets.
+function imageRefs(strat) {
+  const refs = [];
+  [strat, ...(strat.players || [])].forEach((holder, i) => {
+    const p = i === 0 ? '' : `-p${i}`;
+    if (holder.placementMap) refs.push({ obj: holder, key: 'placementMap', suffix: p });
+    for (const g of holder.guides || []) if (g.image) refs.push({ obj: g, key: 'image', suffix: `${p}-guide-${slugify(g.name || 'guide')}` });
+  });
+  return refs;
+}
 
 function packMaps(strat, fromDir) {
   const embedded = { ...(strat.embeddedMaps || {}) };
-  for (const t of mapTargets(strat)) {
-    const p = path.resolve(fromDir, t.placementMap);
-    if (embedded[t.placementMap] || !fs.existsSync(p)) continue;
+  for (const { obj, key } of imageRefs(strat)) {
+    const rel = obj[key];
+    const p = path.resolve(fromDir, rel);
+    if (embedded[rel] || !fs.existsSync(p)) continue;
     let bytes = fs.readFileSync(p), mime = MIME[path.extname(p).toLowerCase()] || 'image/png';
     // Big screenshots get shrunk a bit so the shared file stays small enough for Discord.
     if (bytes.length > 1.5e6) {
@@ -194,7 +207,7 @@ function packMaps(strat, fromDir) {
         bytes = img.toJPEG(85); mime = 'image/jpeg';
       }
     }
-    embedded[t.placementMap] = `data:${mime};base64,` + bytes.toString('base64');
+    embedded[rel] = `data:${mime};base64,` + bytes.toString('base64');
   }
   if (Object.keys(embedded).length) strat.embeddedMaps = embedded; else delete strat.embeddedMaps;
   return strat;
@@ -213,15 +226,14 @@ function writeNewStrat(strat, dir, base) {
   fs.mkdirSync(path.join(dir, 'maps'), { recursive: true });
   const embedded = strat.embeddedMaps || {};
   delete strat.embeddedMaps;
-  mapTargets(strat).forEach((t, i) => {
-    const data = embedded[t.placementMap];
+  for (const { obj, key, suffix } of imageRefs(strat)) {
+    const data = embedded[obj[key]];
     const m = typeof data === 'string' && data.match(/^data:(image\/[\w+.-]+);base64,(.+)$/s);
-    if (!m) return;
-    const suffix = t === strat ? '' : `-p${(strat.players || []).indexOf(t) + 1}`;
+    if (!m) continue;
     const rel = `maps/${base}${suffix}${EXT[m[1]] || '.png'}`;
     fs.writeFileSync(path.join(dir, rel), Buffer.from(m[2], 'base64'));
-    t.placementMap = rel;
-  });
+    obj[key] = rel;
+  }
   const file = path.join(dir, base + '.json');
   fs.writeFileSync(file, JSON.stringify(strat, null, 2));
   return file;
@@ -342,7 +354,7 @@ ipcMain.handle('delete-strat', async (_e, file) => {
   });
   if (response !== 0) return { ok: false, cancelled: true };
   const dir = path.dirname(file);
-  const maps = [strat.placementMap, ...(strat.players || []).map(p => p.placementMap)].filter(Boolean);
+  const maps = imageRefs(strat).map(r => r.obj[r.key]);
   try {
     await shell.trashItem(file);
     for (const rel of maps) {
@@ -383,6 +395,38 @@ ipcMain.handle('set-strat-map', (_e, file, playerIndex, bytes) => {
     return { ok: false, error: 'Could not save the map: ' + e.message };
   }
 });
+// Add a guide image (pasted from the clipboard) to a strat, or remove one.
+ipcMain.handle('add-guide', (_e, file, playerIndex, name, bytes) => {
+  try {
+    const strat = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const holder = playerIndex === null || playerIndex === undefined ? strat : strat.players[playerIndex];
+    const title = String(name || '').trim() || 'Guide';
+    const rel = `maps/${path.basename(file, '.json')}-guide-${slugify(title)}-${Date.now()}.png`;
+    fs.mkdirSync(path.join(path.dirname(file), 'maps'), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(file), rel), Buffer.from(bytes));
+    holder.guides = [...(holder.guides || []), { name: title, image: rel }];
+    fs.writeFileSync(file, JSON.stringify(strat, null, 2));
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: 'Could not add the guide: ' + e.message };
+  }
+});
+ipcMain.handle('remove-guide', (_e, file, image) => {
+  try {
+    const strat = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const h of [strat, ...(strat.players || [])]) {
+      if (!h.guides) continue;
+      h.guides = h.guides.filter(g => g.image !== image);
+      if (!h.guides.length) delete h.guides;
+    }
+    fs.writeFileSync(file, JSON.stringify(strat, null, 2));
+    if (/-\d{13}\.png$/.test(image)) fs.rmSync(path.join(path.dirname(file), image), { force: true });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: 'Could not remove the guide: ' + e.message };
+  }
+});
+
 // Strat links (the doc or video the strat came from) open in the normal browser.
 function cleanLink(url) {
   const u = String(url || '').trim();

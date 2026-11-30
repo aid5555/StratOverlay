@@ -77,6 +77,7 @@ You can change every hotkey under Settings → **Hotkeys** (click a hotkey, then
 - **Next step preview**: the upcoming step shows faded under the current one, with a progress bar, so you can save up for it.
 - **Find a strat**: press 🔍 to search your strats and sort them by name, map, mode or difficulty.
 - **Edit a strat**: press ✏️ on a step (or Settings → **Edit this strat**) to fix typos, change, add, remove or reorder steps and notes.
+- **Guides**: add extra images (like a shrines table) under Settings → **Guides** by copying the image and pressing **Paste image**. A 🖼 button under the strat name (or Alt+G) pops it up over the overlay, and clicking it or pressing Esc puts it away.
 - **Share a strat**: Settings → **Share this strat** saves one `.json` file with the maps inside. Friends add it with **+** → **Import strat file**.
 
 ## Project layout

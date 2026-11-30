@@ -117,6 +117,7 @@ async function openStrat(file) {
 }
 
 function choosePlayer(index) {
+  closeGuide();
   player = index;
   baseStrat = index === null ? rawStrat : { ...rawStrat, ...rawStrat.players[index] };
   [...$('players').children].forEach((b, i) => b.classList.toggle('active', i === index));
@@ -208,14 +209,23 @@ function renderLinks() {
   const links = [];
   if (strat.source) links.push(['📄 Strat doc', strat.source]);
   if (strat.video) links.push(['▶ Video', strat.video]);
+  const guides = currentGuides();
   $('links').innerHTML = '';
-  $('links').style.display = links.length ? '' : 'none';
+  $('links').style.display = links.length || guides.length ? '' : 'none';
   for (const [label, url] of links) {
     const a = document.createElement('a');
     a.href = '#'; a.textContent = label; a.title = url;
     a.onclick = (e) => { e.preventDefault(); window.bridge.openExternal(url); };
     $('links').appendChild(a);
   }
+  guides.forEach((g, i) => {
+    const b = document.createElement('button');
+    b.className = 'guideBtn'; b.textContent = '🖼 ' + (g.name || 'Guide');
+    if (i === 0 && hotkeys.toggleGuide) b.dataset.key = prettyKey(hotkeys.toggleGuide);
+    b.onclick = () => toggleGuide(i);
+    $('links').appendChild(b);
+  });
+  renderGuideSettings();
   $('linkInput').value = rawStrat.source || '';
 }
 
@@ -255,7 +265,8 @@ function go(action) {
   if (action === 'next') step = Math.min(step + 1, strat.steps.length - 1);
   if (action === 'prev') step = Math.max(step - 1, 0);
   if (action === 'first') step = 0;
-  if (action === 'toggleCollapse') { toggleCollapse(); return; }
+  if (action === 'toggleCollapse') { if (openGuide !== null) closeGuide(); toggleCollapse(); return; }
+  if (action === 'toggleGuide') { toggleGuide(openGuide ?? 0); return; }
   if (action === 'toggleMap') { $('showMap').checked = !$('showMap').checked; setMap($('showMap').checked); return; }
   render();
 }
@@ -271,7 +282,7 @@ function applyOpacity(v) { document.documentElement.style.setProperty('--alpha',
 const isMac = navigator.platform.toUpperCase().includes('MAC');
 const HOTKEY_LABELS = {
   next: 'Next step', prev: 'Previous step', first: 'Back to step 1', toggleMap: 'Show / hide map',
-  switchMode: 'Overlay / fullscreen', toggleCollapse: 'Collapse / expand', hide: 'Hide / show overlay',
+  switchMode: 'Overlay / fullscreen', toggleCollapse: 'Collapse / expand', toggleGuide: 'Pop up / hide guide', hide: 'Hide / show overlay',
 };
 const HOTKEY_BUTTONS = { prev: 'prevBtn', next: 'nextBtn', switchMode: 'modeBtn', toggleCollapse: 'collapseBtn', first: 'restartBtn', toggleMap: 'showMapLabel' };
 const KEY_SYMBOLS = { Right: '→', Left: '←', Up: '↑', Down: '↓' };
@@ -284,6 +295,7 @@ function prettyKey(acc) {
 }
 let hotkeys = {}, hotkeyDefaults = {};
 function applyHotkeyLabels() {
+  if (strat) renderLinks();
   for (const [action, id] of Object.entries(HOTKEY_BUTTONS)) {
     if (hotkeys[action]) $(id).dataset.key = prettyKey(hotkeys[action]); else delete $(id).dataset.key;
   }
@@ -529,6 +541,59 @@ $('edSave').onclick = async () => {
 $('editStratBtn').onclick = () => openEditor();
 $('editStepBtn').onclick = () => openEditor(strat?.steps[step]?._i ?? null);
 
+// ---- Guides: extra images (like a shrines table) you can pop up and down ----
+function currentGuides() {
+  if (!rawStrat) return [];
+  const own = player === null ? [] : (rawStrat.players[player].guides || []);
+  return [...(rawStrat.guides || []), ...own].filter(g => g.imageUrl);
+}
+let openGuide = null, collapsedBeforeGuide = false;
+function toggleGuide(i = 0) {
+  const g = currentGuides()[i];
+  if (!g || openGuide === i) return closeGuide();
+  if (openGuide === null) { collapsedBeforeGuide = collapsed; if (collapsed) toggleCollapse(); }
+  openGuide = i;
+  $('guideTitle').textContent = g.name || 'Guide';
+  $('guideImg').src = g.imageUrl;
+  document.body.classList.add('guiding');
+}
+function closeGuide() {
+  if (openGuide === null) return;
+  openGuide = null;
+  document.body.classList.remove('guiding');
+  if (collapsedBeforeGuide && !collapsed) toggleCollapse();
+}
+$('guideView').onclick = closeGuide;
+function renderGuideSettings() {
+  $('guideItems').innerHTML = '';
+  for (const g of currentGuides()) {
+    const row = document.createElement('div'); row.className = 'guideItem';
+    const name = document.createElement('span'); name.textContent = g.name || 'Guide';
+    const del = document.createElement('button'); del.textContent = '✕'; del.title = 'Remove this guide'; del.className = 'danger';
+    del.onclick = async () => {
+      const res = await window.bridge.removeGuide(currentFile, g.image);
+      if (!res.ok) return toast(res.error, false);
+      await reloadCurrent(); toast('Guide removed', true);
+    };
+    row.append(name, del); $('guideItems').appendChild(row);
+  }
+}
+async function reloadCurrent() {
+  const keep = player;
+  closeGuide();
+  rawStrat = await window.bridge.load(currentFile);
+  choosePlayer(keep);
+}
+$('addGuideBtn').onclick = async () => {
+  if (!currentFile) return;
+  const bytes = await window.bridge.readClipboardImage();
+  if (!bytes) return toast('Copy the guide image first, then press Paste image', false);
+  const res = await window.bridge.addGuide(currentFile, player, $('guideName').value, bytes);
+  if (!res.ok) return toast(res.error, false);
+  $('guideName').value = '';
+  await reloadCurrent(); toast('Guide added. Press it under the strat name to pop it up', true);
+};
+
 // ---- Share a strat as one file (maps included) ----
 $('shareStratBtn').onclick = async () => {
   if (!currentFile) return;
@@ -655,6 +720,7 @@ document.addEventListener('keydown', (e) => {
   if (recording || ['SELECT', 'TEXTAREA', 'INPUT'].includes(e.target.tagName)) return;
   if (e.key === 'ArrowRight' || e.key === ' ') go('next');
   if (e.key === 'ArrowLeft') go('prev');
+  if (e.key === 'Escape' && openGuide !== null) return closeGuide();
   if (e.key === 'Escape' && document.body.matches('.browsing, .editing')) return closeScreens();
   if (e.key === 'Escape' && mode === 'window') window.bridge.switchMode();
 });
@@ -664,7 +730,7 @@ document.addEventListener('keydown', (e) => {
   const panel = $('panel');
   panel.addEventListener('pointerdown', (e) => {
     if (mode !== 'overlay' || e.button !== 0) return;
-    if (e.target.closest('button, select, input, textarea, summary, label, a')) return;
+    if (e.target.closest('button, select, input, textarea, summary, label, a, #guideView')) return;
     if (e.offsetX > panel.clientWidth) return; // clicking the scrollbar
     start = { x: e.screenX, y: e.screenY };
     panel.setPointerCapture(e.pointerId);

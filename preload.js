@@ -26,5 +26,7 @@ contextBridge.exposeInMainWorld('bridge', {
   getHotkeys: () => ipcRenderer.invoke('get-hotkeys'),
   setHotkeys: (keys) => ipcRenderer.invoke('set-hotkeys', keys),
   pauseHotkeys: (paused) => ipcRenderer.invoke('pause-hotkeys', paused),
+  addGuide: (file, playerIndex, name, bytes) => ipcRenderer.invoke('add-guide', file, playerIndex, name, bytes),
+  removeGuide: (file, image) => ipcRenderer.invoke('remove-guide', file, image),
   onHotkey: (fn) => ipcRenderer.on('hotkey', (_e, action) => fn(action)),
 });
