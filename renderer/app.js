@@ -265,8 +265,9 @@ function go(action) {
   if (action === 'next') step = Math.min(step + 1, strat.steps.length - 1);
   if (action === 'prev') step = Math.max(step - 1, 0);
   if (action === 'first') step = 0;
-  if (action === 'toggleCollapse') { if (openGuide !== null) closeGuide(); toggleCollapse(); return; }
-  if (action === 'toggleGuide') { toggleGuide(openGuide ?? 0); return; }
+  if (action === 'toggleCollapse') { toggleCollapse(); return; }
+  if (action === 'popMap') { popMap(); return; }
+  if (action === 'toggleGuide') { toggleGuide(0); return; }
   if (action === 'toggleMap') { $('showMap').checked = !$('showMap').checked; setMap($('showMap').checked); return; }
   render();
 }
@@ -282,7 +283,7 @@ function applyOpacity(v) { document.documentElement.style.setProperty('--alpha',
 const isMac = navigator.platform.toUpperCase().includes('MAC');
 const HOTKEY_LABELS = {
   next: 'Next step', prev: 'Previous step', first: 'Back to step 1', toggleMap: 'Show / hide map',
-  switchMode: 'Overlay / fullscreen', toggleCollapse: 'Collapse / expand', toggleGuide: 'Pop up / hide guide', hide: 'Hide / show overlay',
+  switchMode: 'Overlay / fullscreen', toggleCollapse: 'Collapse / expand', toggleGuide: 'Pop up / hide guide', popMap: 'Pop up / hide map', hide: 'Hide / show overlay',
 };
 const HOTKEY_BUTTONS = { prev: 'prevBtn', next: 'nextBtn', switchMode: 'modeBtn', toggleCollapse: 'collapseBtn', first: 'restartBtn', toggleMap: 'showMapLabel' };
 const KEY_SYMBOLS = { Right: '→', Left: '←', Up: '↑', Down: '↓' };
@@ -547,23 +548,33 @@ function currentGuides() {
   const own = player === null ? [] : (rawStrat.players[player].guides || []);
   return [...(rawStrat.guides || []), ...own].filter(g => g.imageUrl);
 }
-let openGuide = null, collapsedBeforeGuide = false;
-function toggleGuide(i = 0) {
+// Guides and the map pop up in their own big window on top of the game; the overlay stays as it is.
+let openGuide = null;
+function imageSize(url) {
+  return new Promise((done) => {
+    const img = new Image();
+    img.onload = () => done({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => done({});
+    img.src = url;
+  });
+}
+async function popImage(url, title) {
+  return window.bridge.togglePopup({ url, title, ...(await imageSize(url)) });
+}
+async function toggleGuide(i = 0) {
   const g = currentGuides()[i];
-  if (!g || openGuide === i) return closeGuide();
-  if (openGuide === null) { collapsedBeforeGuide = collapsed; if (collapsed) toggleCollapse(); }
-  openGuide = i;
-  $('guideTitle').textContent = g.name || 'Guide';
-  $('guideImg').src = g.imageUrl;
-  document.body.classList.add('guiding');
+  if (!g) return;
+  const opened = await popImage(g.imageUrl, g.name || 'Guide');
+  openGuide = opened ? i : null;
 }
-function closeGuide() {
-  if (openGuide === null) return;
+function closeGuide() { openGuide = null; window.bridge.closePopup(); }
+function popMap() {
+  if (!strat || !strat.placementMapUrl) return toast('This strat has no placement map yet', false);
   openGuide = null;
-  document.body.classList.remove('guiding');
-  if (collapsedBeforeGuide && !collapsed) toggleCollapse();
+  popImage(strat.placementMapUrl, 'Placement map' + (player === null ? '' : ` · ${strat.name || 'Player ' + (player + 1)}`));
 }
-$('guideView').onclick = closeGuide;
+$('map').title = 'Click to pop the map out bigger';
+$('map').onclick = () => { if (mode !== 'overlay') popMap(); };
 function renderGuideSettings() {
   $('guideItems').innerHTML = '';
   for (const g of currentGuides()) {
@@ -720,19 +731,20 @@ document.addEventListener('keydown', (e) => {
   if (recording || ['SELECT', 'TEXTAREA', 'INPUT'].includes(e.target.tagName)) return;
   if (e.key === 'ArrowRight' || e.key === ' ') go('next');
   if (e.key === 'ArrowLeft') go('prev');
-  if (e.key === 'Escape' && openGuide !== null) return closeGuide();
   if (e.key === 'Escape' && document.body.matches('.browsing, .editing')) return closeScreens();
   if (e.key === 'Escape' && mode === 'window') window.bridge.switchMode();
 });
 // Drag the overlay by holding the mouse on any empty spot (buttons, menus and text boxes still work).
 (() => {
-  let start = null;
+  let start = null, tap = null;
   const panel = $('panel');
   panel.addEventListener('pointerdown', (e) => {
     if (mode !== 'overlay' || e.button !== 0) return;
-    if (e.target.closest('button, select, input, textarea, summary, label, a, #guideView')) return;
+    if (e.target.closest('button, select, input, textarea, summary, label, a')) return;
     if (e.offsetX > panel.clientWidth) return; // clicking the scrollbar
     start = { x: e.screenX, y: e.screenY };
+    // A click on the map (without dragging) pops it out bigger.
+    tap = { x: e.screenX, y: e.screenY, onMap: e.target.id === 'map' };
     panel.setPointerCapture(e.pointerId);
     document.body.classList.add('dragging');
   });
@@ -741,7 +753,12 @@ document.addEventListener('keydown', (e) => {
     const dx = e.screenX - start.x, dy = e.screenY - start.y;
     if (dx || dy) { window.bridge.moveBy(dx, dy); start = { x: e.screenX, y: e.screenY }; }
   });
-  const stop = (e) => { if (!start) return; start = null; document.body.classList.remove('dragging'); window.bridge.moveDone(); };
+  const stop = (e) => {
+    if (!start) return;
+    start = null; document.body.classList.remove('dragging'); window.bridge.moveDone();
+    if (tap && tap.onMap && e.type === 'pointerup' && Math.abs(e.screenX - tap.x) + Math.abs(e.screenY - tap.y) < 5) popMap();
+    tap = null;
+  };
   panel.addEventListener('pointerup', stop);
   panel.addEventListener('pointercancel', stop);
 })();

@@ -101,12 +101,48 @@ function setCollapsed(value, barHeight) {
   if (mode === 'overlay') applyMode();
 }
 
+// ---- Pop-up window: shows a guide or the placement map big, on top of the game ----
+let popup = null, popupUrl = null;
+function closePopup() {
+  if (popup && !popup.isDestroyed()) popup.close();
+  popup = null; popupUrl = null;
+}
+// Opens the image in its own window (or closes it when the same image is already open).
+function togglePopup({ url, title, width, height }) {
+  if (popup && !popup.isDestroyed() && popupUrl === url) { closePopup(); return false; }
+  closePopup();
+  if (!url) return false;
+  const area = screen.getDisplayMatching(win ? win.getBounds() : screen.getPrimaryDisplay().bounds).workArea;
+  const barH = 34;
+  const maxW = Math.round(area.width * 0.85), maxH = Math.round(area.height * 0.85) - barH;
+  const scale = Math.min(maxW / (width || maxW), maxH / (height || maxH), 1.5);
+  const w = Math.max(320, Math.round((width || maxW) * scale)), h = Math.max(200, Math.round((height || maxH) * scale) + barH);
+  popup = new BrowserWindow({
+    width: w, height: h,
+    x: Math.round(area.x + (area.width - w) / 2), y: Math.round(area.y + (area.height - h) / 2),
+    frame: false, resizable: true, hasShadow: true, show: false, skipTaskbar: true,
+    backgroundColor: '#15171c', title: title || 'StratOverlay', acceptFirstMouse: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  popupUrl = url;
+  popup.setAlwaysOnTop(true, 'screen-saver');
+  if (process.platform === 'darwin') popup.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  popup.loadFile(path.join(__dirname, 'renderer', 'popup.html'), { query: { src: url, title: title || '' } });
+  // showInactive keeps the game focused, so your keys keep going to Roblox.
+  popup.once('ready-to-show', () => popup && popup.showInactive());
+  const me = popup;
+  popup.on('closed', () => { if (popup === me) { popup = null; popupUrl = null; } });
+  return true;
+}
+ipcMain.handle('toggle-popup', (_e, info) => togglePopup(info || {}));
+ipcMain.handle('close-popup', () => closePopup());
+
 function send(action) { if (win && !win.isDestroyed()) win.webContents.send('hotkey', action); }
 
 // Hotkeys work everywhere, even while Roblox has focus. You can change them under Settings → Hotkeys.
 const DEFAULT_HOTKEYS = {
   next: 'Alt+Right', prev: 'Alt+Left', first: 'Alt+Up', toggleMap: 'Alt+M',
-  switchMode: 'Alt+O', toggleCollapse: 'Alt+C', hide: 'Alt+H', toggleGuide: 'Alt+G',
+  switchMode: 'Alt+O', toggleCollapse: 'Alt+C', hide: 'Alt+H', toggleGuide: 'Alt+G', popMap: 'Alt+P',
 };
 const HOTKEY_ACTIONS = {
   next: () => send('next'),
@@ -116,6 +152,7 @@ const HOTKEY_ACTIONS = {
   switchMode: () => switchMode(),
   toggleCollapse: () => send('toggleCollapse'),
   toggleGuide: () => send('toggleGuide'),
+  popMap: () => send('popMap'),
   hide: () => { if (!win) return; win.isVisible() ? win.hide() : win.showInactive(); },
 };
 const currentHotkeys = () => ({ ...DEFAULT_HOTKEYS, ...(loadSettings().hotkeys || {}) });

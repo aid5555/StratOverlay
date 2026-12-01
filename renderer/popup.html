@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file:; img-src 'self' file: data: blob:; style-src 'self' file: 'unsafe-inline'">
+  <title>StratOverlay</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #15171c; color: #eef0f4; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+    body { display: flex; flex-direction: column; }
+    header { height: 34px; flex: 0 0 34px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; -webkit-app-region: drag; }
+    #title { font-weight: 700; color: #f5a524; font-size: 14px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #hint { font-size: 11px; color: #9aa1ad; }
+    #close { -webkit-app-region: no-drag; font: inherit; font-size: 13px; color: #eef0f4; background: #2a2e37; border: 1px solid #3a3f4b; border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+    #close:hover { border-color: #f5a524; }
+    #img { flex: 1; min-height: 0; width: 100%; object-fit: contain; cursor: zoom-out; }
+  </style>
+</head>
+<body>
+  <header><span id="title"></span><span id="hint"></span><button id="close" title="Close">✕</button></header>
+  <img id="img" alt="">
+  <script src="popup.js"></script>
+</body>
+</html>
